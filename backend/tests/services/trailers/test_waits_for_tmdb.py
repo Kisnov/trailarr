@@ -20,6 +20,7 @@ def _profile(profile_id: int, search_youtube: bool) -> SimpleNamespace:
         language="",
         upgrade_to_tmdb=False,
         replace_unknown_videos=False,
+        fallback=False,
         per_season=False,
         customfilter=SimpleNamespace(filter_name=f"Profile {profile_id}", filters=[]),
     )

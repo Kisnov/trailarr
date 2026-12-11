@@ -110,6 +110,9 @@ export class PendingComponent {
           case 'claim':
             base = 'Will claim an existing unassigned download';
             break;
+          case 'fallback':
+            base = 'A profile that runs earlier has a video';
+            break;
           default:
             base = 'Satisfied by an existing download';
         }
@@ -148,6 +151,11 @@ export class PendingComponent {
           // Search YouTube is off and no known video of the profile's type
           // suits it: nothing to try until TMDB lists one (Phase 9, W3).
           return `Waits for TMDB: no known video suits this profile, and Search YouTube is off for it. ${this.awaitingDetail(false)}`;
+        }
+        if (profile.waits_for_earlier) {
+          return this.isMonitored()
+            ? 'Will download on the next run if the profiles that run earlier get no video'
+            : 'Would download if the profiles that run earlier get no video, but this item is not monitored';
         }
         return this.isMonitored() ? 'Will download on the next run' : 'Would download, but this item is not monitored';
       case 'disabled':

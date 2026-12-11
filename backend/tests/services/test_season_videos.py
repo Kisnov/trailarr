@@ -45,6 +45,7 @@ def _profile(
         priority=1,
         enabled=True,
         for_movies=for_movies,
+        fallback=False,
         per_season=per_season,
         search_youtube=search_youtube,
         search_query=search_query,

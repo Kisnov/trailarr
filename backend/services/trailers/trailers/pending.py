@@ -47,10 +47,13 @@ class MediaPendingSeason(BaseModel):
     season: int
     satisfied: bool
     satisfied_by: int | None  # download id
-    satisfied_via: str | None  # "own_download" | "claim"
+    satisfied_via: str | None  # "own_download" | "claim" | "fallback"
     pending: bool
     upgrade: bool = False
     upgrade_state: UpgradeState | None = None
+    # A `Fallback` profile that downloads only when the profiles that run
+    # earlier get no video.
+    waits_for_earlier: bool = False
     backing_off: bool
     attempt_count: int
     last_error: str | None
@@ -66,13 +69,16 @@ class MediaPendingProfile(BaseModel):
     matches: bool
     satisfied: bool
     satisfied_by: int | None  # download id
-    satisfied_via: str | None  # "own_download" | "claim"
+    satisfied_via: str | None  # "own_download" | "claim" | "fallback"
     pending: bool
     # Pending only because `Upgrade To TMDB` replaces the trailer.
     upgrade: bool = False
     # Why the upgrade replaces the trailer, or why it keeps it. None when
     # the upgrade is off or inert.
     upgrade_state: UpgradeState | None = None
+    # A `Fallback` profile that downloads only when the profiles that run
+    # earlier get no video.
+    waits_for_earlier: bool = False
     backing_off: bool
     attempt_count: int
     last_error: str | None
@@ -112,6 +118,9 @@ class PendingSummaryItem(BaseModel):
     upgrade: bool = False
     # Why the download replaces the trailer, when it does.
     upgrade_state: UpgradeState | None = None
+    # A `Fallback` profile that downloads only when the profiles that run
+    # earlier get no video.
+    waits_for_earlier: bool = False
     next_eligible_at: datetime | None
 
 
@@ -204,6 +213,7 @@ def compute_media_pending(
         detail = details_by_id.get(profile.id)
         upgrade = False
         upgrade_state = None
+        waits_for_earlier = False
         unit = unit_key(None)
         if detail is not None:
             unit = unit_key(detail.season)
@@ -212,6 +222,7 @@ def compute_media_pending(
             satisfied_via = detail.via
             upgrade = detail.upgrade
             upgrade_state = detail.upgrade_state
+            waits_for_earlier = detail.waits_for_earlier
         else:
             satisfied_by = own_download_ids.get(profile.id)
             satisfied = satisfied_by is not None
@@ -233,6 +244,7 @@ def compute_media_pending(
                 pending=pending,
                 upgrade=upgrade,
                 upgrade_state=upgrade_state,
+                waits_for_earlier=waits_for_earlier,
                 backing_off=backing_off,
                 attempt_count=attempt.attempt_count if attempt else 0,
                 last_error=attempt.last_error if attempt else None,
@@ -272,6 +284,7 @@ def _season_rows(
                 pending=pending,
                 upgrade=detail.upgrade,
                 upgrade_state=detail.upgrade_state,
+                waits_for_earlier=detail.waits_for_earlier,
                 backing_off=(
                     pending and attempt is not None and not is_eligible(attempt)
                 ),
@@ -330,6 +343,7 @@ def compute_library_pending(
                     reason="pending" if eligible else "backoff",
                     upgrade=detail.upgrade,
                     upgrade_state=detail.upgrade_state,
+                    waits_for_earlier=detail.waits_for_earlier,
                     next_eligible_at=(
                         next_eligible_at(attempt) if attempt else None
                     ),

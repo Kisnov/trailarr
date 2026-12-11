@@ -46,6 +46,7 @@ export interface TrailerProfileRead {
   /** The v0.15.0 upgrade could not tell the kind, and disabled the profile. */
   needs_review?: boolean;
   priority?: number;
+  fallback?: boolean;
   retry_count?: number;
   file_format?: string;
   file_name?: string;
@@ -92,6 +93,7 @@ export interface TrailerProfileCreate {
   for_movies?: boolean;
   per_season?: boolean;
   priority?: number;
+  fallback?: boolean;
   retry_count?: number;
   file_format?: string;
   file_name?: string;

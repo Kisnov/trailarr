@@ -116,6 +116,7 @@ export class MediaComponent implements OnInit {
   protected previewReason(item: PendingSummaryItem): string {
     if (item.reason === 'backoff') return 'backing off';
     if (item.reason === 'awaiting_tmdb') return 'waits for TMDB';
+    if (item.waits_for_earlier) return 'would download if earlier profiles get none';
     if (!item.upgrade) return 'would download';
     return item.upgrade_state === 'replace_unknown' ? 'would replace, video unknown' : 'would replace, not a TMDB video';
   }

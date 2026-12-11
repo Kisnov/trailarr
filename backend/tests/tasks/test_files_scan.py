@@ -945,6 +945,7 @@ class TestNewTrailerAttribution:
             video_type="trailer",
             priority=priority,
             for_movies=True,
+            fallback=False,
             per_season=False,
             customfilter=SimpleNamespace(
                 filter_name=f"Profile {profile_id}", filters=[]

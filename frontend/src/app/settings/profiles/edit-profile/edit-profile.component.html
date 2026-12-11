@@ -95,6 +95,14 @@
         [disabled]="false"
         (onSubmit)="profileService.updateSetting('priority', $event)"
       />
+      <app-options-setting
+        name="Fallback"
+        description="Download only when no matching profile that runs earlier has a video for the media item."
+        descriptionExtra="When a profile that runs earlier gets a video, Trailarr deletes the video of this profile. Give the profiles of a chain, such as one for each language, their priority numbers in order, and turn this on for all but the first."
+        [options]="trueFalseOptions"
+        [selectedOption]="profile()?.fallback"
+        (optionChange)="profileService.updateSetting('fallback', $event)"
+      />
       <app-text-setting
         name="Retry Count"
         description="Download retry count when a download fails while using this profile."

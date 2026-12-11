@@ -42,6 +42,7 @@ def make_profile(
         id=profile_id,
         priority=100,
         upgrade_to_tmdb=upgrade,
+        fallback=False,
         per_season=False,
         language=language,
         always_search=always_search,

@@ -169,6 +169,7 @@ def _per_season(profile_id=2, per_season=True):
         id=profile_id,
         priority=profile_id,
         for_movies=False,
+        fallback=False,
         per_season=per_season,
         video_type="trailer",
         customfilter=SimpleNamespace(

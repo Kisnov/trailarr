@@ -28,12 +28,16 @@ def make_download(
 
 
 def make_profile(
-    profile_id: int, priority: int = 100, video_type: str = "trailer"
+    profile_id: int,
+    priority: int = 100,
+    video_type: str = "trailer",
+    fallback: bool = False,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         search_youtube=True,
         id=profile_id,
         priority=priority,
+        fallback=fallback,
         upgrade_to_tmdb=False,
         per_season=False,
         video_type=video_type,
@@ -197,3 +201,96 @@ class TestSatisfactionDetails:
             "claim",
             None,
         ]
+
+
+class TestFallback:
+    """A `Fallback` profile downloads only when no matching profile that
+    runs earlier has a video: one per language, the first that exists."""
+
+    def test_an_earlier_download_satisfies_the_fallback(self):
+        catalan = make_profile(1, priority=0)
+        spanish = make_profile(2, priority=1, fallback=True)
+        media = make_media([make_download(5, 1)])
+        result = evaluate_satisfaction(media, [spanish, catalan])
+        assert result.unsatisfied == []
+        assert (result.details[1].via, result.details[1].satisfied_by) == (
+            "fallback",
+            5,
+        )
+
+    def test_the_fallback_downloads_when_no_earlier_profile_has_a_video(self):
+        catalan = make_profile(1, priority=0)
+        spanish = make_profile(2, priority=1, fallback=True)
+        result = evaluate_satisfaction(make_media([]), [catalan, spanish])
+        assert result.unsatisfied == [catalan, spanish]
+        assert [d.waits_for_earlier for d in result.details] == [False, True]
+
+    def test_the_chain_stops_at_the_first_video(self):
+        catalan = make_profile(1, priority=0)
+        spanish = make_profile(2, priority=1, fallback=True)
+        original = make_profile(3, priority=2, fallback=True)
+        media = make_media([make_download(6, 2)])
+        result = evaluate_satisfaction(media, [catalan, spanish, original])
+        assert result.unsatisfied == [catalan]
+        assert [d.via for d in result.details] == [
+            None,
+            "own_download",
+            "fallback",
+        ]
+
+    def test_a_later_download_does_not_satisfy_the_fallback(self):
+        spanish = make_profile(2, priority=1, fallback=True)
+        original = make_profile(3, priority=2)
+        media = make_media([make_download(7, 3)])
+        result = evaluate_satisfaction(media, [spanish, original])
+        assert result.unsatisfied == [spanish]
+
+    def test_the_video_of_a_covered_fallback_is_redundant(self):
+        """The Catalan video came after the Spanish one: the Spanish one
+        goes, so the item keeps one video."""
+        catalan = make_profile(1, priority=0)
+        spanish = make_profile(2, priority=1, fallback=True)
+        media = make_media([make_download(5, 1), make_download(6, 2)])
+        result = evaluate_satisfaction(media, [catalan, spanish])
+        assert result.redundant == [(6, 2)]
+        assert result.details[1].via == "fallback"
+
+    def test_a_profile_without_fallback_keeps_its_video(self):
+        catalan = make_profile(1, priority=0)
+        english = make_profile(2, priority=1)
+        media = make_media([make_download(5, 1), make_download(6, 2)])
+        result = evaluate_satisfaction(media, [catalan, english])
+        assert result.redundant == []
+
+    def test_a_claim_by_an_earlier_profile_covers_the_fallback(self):
+        catalan = make_profile(1, priority=0)
+        spanish = make_profile(2, priority=1, fallback=True)
+        media = make_media([make_download(8, 0), make_download(9, 0)])
+        result = evaluate_satisfaction(media, [catalan, spanish])
+        assert result.claims == [(8, 1)]
+        assert result.details[1].via == "fallback"
+
+    def test_a_video_of_another_type_does_not_cover(self):
+        teaser = make_profile(1, priority=0, video_type="teaser")
+        trailer = make_profile(2, priority=1, fallback=True)
+        media = make_media([make_download(5, 1, video_type="teaser")])
+        result = evaluate_satisfaction(media, [teaser, trailer])
+        assert result.unsatisfied == [trailer]
+        assert result.details[1].waits_for_earlier is False
+
+    def test_an_earlier_profile_that_waits_for_tmdb_does_not_hold_it(self):
+        """A Catalan profile that cannot search waits for TMDB and is not
+        tried, so the Spanish profile does not wait for it."""
+        catalan = make_profile(1, priority=0)
+        catalan.search_youtube = False
+        catalan.language = "ca"
+        catalan.always_search = False
+        spanish = make_profile(2, priority=1, fallback=True)
+        result = evaluate_satisfaction(make_media([]), [catalan, spanish], [])
+        assert result.details[0].awaiting_tmdb is True
+        assert result.details[1].waits_for_earlier is False
+
+    def test_the_first_profile_with_fallback_on_acts_normally(self):
+        catalan = make_profile(1, priority=0, fallback=True)
+        result = evaluate_satisfaction(make_media([]), [catalan])
+        assert result.unsatisfied == [catalan]

@@ -171,6 +171,7 @@ class TestTheKindRules:
 
 def _profile(per_season: bool):
     return SimpleNamespace(
+        fallback=False,
         per_season=per_season,
         customfilter=SimpleNamespace(filter_name="Seasons"),
     )
@@ -226,6 +227,7 @@ class TestTheEndpoints:
         from api.v1 import media as media_api
 
         profile = SimpleNamespace(
+            fallback=False,
             per_season=True,
             for_movies=False,
             search_youtube=True,
@@ -257,6 +259,7 @@ class TestTheEndpoints:
         from tasks import download_trailers
 
         profile = SimpleNamespace(
+            fallback=False,
             per_season=True,
             for_movies=False,
             video_type="trailer",
@@ -297,6 +300,7 @@ class TestTheMatrixListsTheSeasons:
             priority=1,
             enabled=True,
             for_movies=False,
+            fallback=False,
             per_season=True,
             search_youtube=True,
             search_query="{title} season {season_number}",

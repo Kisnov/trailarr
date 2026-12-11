@@ -20,6 +20,7 @@ def _profile(video_type: str, search_youtube: bool) -> MagicMock:
     profile.always_search = False
     profile.for_movies = True
     profile.per_season = False
+    profile.fallback = False
     profile.language = ""
     profile.customfilter.filter_name = "Test Profile"
     return profile

@@ -26,7 +26,9 @@ import database.manager.media as media_manager
 import database.manager.mediavideo as video_manager
 from database.models.download import DownloadRead, is_unknown_video
 from database.models.downloadattempt import next_eligible_at
+from database.models.event import EventSource
 from database.models.media import MediaRead
+from database.models.mediavideo import VideoSource
 from database.models.trailerprofile import TrailerProfileRead
 from database.models.video_type import video_type_label
 from services.profiles import find_matching_profiles
@@ -39,6 +41,7 @@ from services.trailers.trailers.pending import (
 from services.trailers import trailer as trailer_downloader
 from services.tmdb.refresh import TMDBRefresher
 from services.trailers.trailers import utils
+from services.files import service as files_service
 from services.files.files_handler import FilesHandler, is_disk_available
 from services.files.restore import (
     restore_candidates,
@@ -257,12 +260,60 @@ def _apply_claims_safely(
         )
 
 
+async def _remove_redundant(
+    work: MediaWork, profiles_by_id: dict[int, TrailerProfileRead]
+) -> None:
+    """Delete the videos of `Fallback` profiles that a video of an earlier
+    profile covers, so the media item keeps one video. A video that the
+    user chose stays."""
+    media = work.media
+    chosen = {
+        video.video_id
+        for video in video_manager.read_candidates(
+            media.id, video_type=None, any_season=True
+        )
+        if video.source == VideoSource.USER
+    }
+    downloads = {download.id: download for download in media.downloads}
+    for download_id, profile_id in work.result.redundant:
+        download = downloads.get(download_id)
+        if download is None or download.youtube_id in chosen:
+            continue
+        profile = profiles_by_id.get(profile_id)
+        _name = (
+            profile.customfilter.filter_name if profile else str(profile_id)
+        )
+        if not await files_service.delete_file_or_folder(
+            download.path, media.id
+        ):
+            logger.warning(
+                f"Trailarr could not delete '{download.path}' of"
+                f" '{media.title}', which the fallback profile '{_name}'"
+                " does not need.",
+                **logger.media(media.id),
+            )
+            continue
+        event_manager.track_trailer_deleted(
+            media_id=media.id,
+            reason="A profile that runs earlier has a video",
+            source=EventSource.SYSTEM,
+            source_detail="FallbackProfile",
+        )
+        logger.info(
+            f"Trailarr deleted '{download.path}' of '{media.title}'. A"
+            " profile that runs earlier has a video, so the fallback"
+            f" profile '{_name}' does not need it.",
+            **logger.media(media.id),
+        )
+
+
 def _build_work_list(
     attempted_units: set[tuple[int, int, int | None]],
     enabled_profiles: list[TrailerProfileRead],
     profiles_by_id: dict[int, TrailerProfileRead],
     stop_event: threading.Event | None = None,
     waiting_units: set[tuple[int, int, int | None]] | None = None,
+    redundant: list[MediaWork] | None = None,
 ) -> tuple[list[_WorkItem], int]:
     """Build one sweep without holding a database session during downloads.
 
@@ -277,6 +328,8 @@ def _build_work_list(
         stop_event (threading.Event | None): Ends the scan early when set.
         waiting_units (set | None): Collects the units that wait for TMDB,
             for one summary line at the end of the run.
+        redundant (list | None): Collects the media items that have videos
+            of `Fallback` profiles to delete.
 
     Returns:
         tuple[list[_WorkItem], int]: The work items, and how many media
@@ -287,6 +340,8 @@ def _build_work_list(
     for work in scan_library(enabled_profiles, stop_event):
         matched_media += 1
         _apply_claims_safely(work, profiles_by_id)
+        if redundant is not None and work.result.redundant:
+            redundant.append(work)
         _log_waiting(work)
         _log_backoff(work)
         if waiting_units is not None:
@@ -391,6 +446,14 @@ async def _run_preview_pass() -> None:
                 f"Preview: Trailarr would replace the video of"
                 f" '{item.title}' with a TMDB video, with the profile"
                 f" '{item.profile_name}'.",
+                **logger.media(item.media_id),
+            )
+            continue
+        if item.waits_for_earlier:
+            logger.info(
+                f"Preview: Trailarr would download '{item.title}' with the"
+                f" fallback profile '{item.profile_name}' if the profiles"
+                " that run earlier get no video.",
                 **logger.media(item.media_id),
             )
             continue
@@ -513,13 +576,24 @@ async def download_missing_trailers(
         profiles_by_id = {
             p.id: p for p in trailer_profiles if p.id is not None
         }
+        redundant: list[MediaWork] = []
         work_items, sweep_scanned = _build_work_list(
             attempted_units,
             enabled_profiles,
             profiles_by_id,
             stop_event=stop_event,
             waiting_units=waiting_units,
+            redundant=redundant,
         )
+        for work in redundant:
+            try:
+                await _remove_redundant(work, profiles_by_id)
+            except Exception:
+                logger.exception(
+                    "Trailarr could not delete the videos that the fallback"
+                    f" profiles of '{work.media.title}' do not need.",
+                    **logger.media(work.media.id),
+                )
         scanned_media += sweep_scanned
         if stop_event and stop_event.is_set():
             logger.info(
@@ -662,6 +736,9 @@ async def _process_single_media_item(
     valid_for: dict[bool, bool] = {}
     # A validation skip counts once for the media item, not per unit.
     validation_skipped = False
+    # (video type, season) of each unit that got a video in this call. A
+    # `Fallback` profile does not download for such a unit.
+    covered: set[tuple[str, int | None]] = set()
     for unit in units:
         profile = unit.profile
         if stop_event and stop_event.is_set():
@@ -669,6 +746,17 @@ async def _process_single_media_item(
                 "Trailarr stopped work on this media item. A stop was requested."
             )
             break
+
+        key = (profile.video_type, unit.season)
+        if profile.fallback and key in covered:
+            logger.info(
+                "Trailarr skips the fallback profile"
+                f" '{profile.customfilter.filter_name}' for '{media.title}'."
+                " A profile that runs earlier downloaded a video.",
+                **logger.media(media.id),
+            )
+            skipped_items += 1
+            continue
 
         check_folder = profile.custom_folder == "{media_folder}"
         if check_folder not in valid_for:
@@ -702,6 +790,7 @@ async def _process_single_media_item(
             if download_successful:
                 download_attempted = True
                 successful_downloads += 1
+                covered.add(key)
                 # (attempt record cleared inside download_trailer on success)
                 # Phase 4: profiles no longer stop monitoring on success —
                 # every unsatisfied matching profile gets its download.

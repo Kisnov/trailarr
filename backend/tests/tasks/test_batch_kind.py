@@ -15,6 +15,7 @@ def _profile(for_movies: bool) -> SimpleNamespace:
     return SimpleNamespace(
         id=1,
         for_movies=for_movies,
+        fallback=False,
         per_season=False,
         video_type="trailer",
         custom_folder="/trailers",

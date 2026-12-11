@@ -429,6 +429,7 @@ class TestDownloadsToReplace:
             id=1,
             upgrade_to_tmdb=True,
             replace_unknown_videos=False,
+            fallback=False,
             per_season=False,
         )
         downloads = [

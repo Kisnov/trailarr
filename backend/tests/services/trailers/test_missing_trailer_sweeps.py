@@ -84,6 +84,7 @@ def _profile(
     profile.priority = profile_id
     profile.for_movies = True
     profile.per_season = False
+    profile.fallback = False
     profile.video_resolution = resolution
     profile.custom_folder = "{media_folder}"
     profile.video_type = "trailer"
@@ -615,6 +616,95 @@ async def test_declined_download_is_not_counted_as_an_attempt():
     assert result == (0, 0, 0)
     record_failure.assert_not_called()
     sleep_between.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first_succeeds, downloads, expected",
+    [
+        # The first profile got a video, so the fallback does not download.
+        (True, 1, (1, 1, 1)),
+        # The first profile failed, so the fallback downloads.
+        (False, 2, (1, 1, 2)),
+    ],
+)
+async def test_a_fallback_profile_runs_only_when_earlier_profiles_fail(
+    first_succeeds, downloads, expected
+):
+    media = _media(1)
+    first = _profile(1)
+    fallback = _profile(2)
+    fallback.fallback = True
+    first.retry_count = fallback.retry_count = 0
+
+    async def download(media, profile, *args, **kwargs):
+        if profile is first and not first_succeeds:
+            raise DownloadFailedError("no trailer in the language")
+        return True
+
+    with (
+        patch(
+            "services.trailers.trailers.missing._is_valid_media",
+            return_value=True,
+        ),
+        patch(
+            "services.trailers.trailers.missing.trailer_downloader"
+            ".download_trailer",
+            new_callable=AsyncMock,
+            side_effect=download,
+        ) as download_trailer,
+        patch(
+            "services.trailers.trailers.missing.attempt_manager.record_failure"
+        ),
+        patch(
+            "services.trailers.trailers.missing.utils.sleep_between_downloads",
+            new_callable=AsyncMock,
+        ),
+    ):
+        result = await _process_single_media_item(
+            media, [ProfileUnit(first), ProfileUnit(fallback)]
+        )
+
+    assert result == expected
+    assert download_trailer.await_count == downloads
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chosen, deleted", [(False, True), (True, False)])
+async def test_the_run_deletes_the_video_a_fallback_does_not_need(
+    sweep_harness, chosen, deleted
+):
+    """An item with a video of an earlier profile loses the video of the
+    fallback profile, unless the user chose that video."""
+    first = _profile(1)
+    fallback = _profile(2)
+    fallback.fallback = True
+    extra = _download(1, 2)
+    extra.youtube_id = "chosen00001"
+    media = _media(1, downloads=[_download(1, 1), extra])
+    _load(sweep_harness, [media], [first, fallback])
+    videos = [SimpleNamespace(video_id="chosen00001", source="user")]
+
+    with (
+        patch(
+            "services.trailers.trailers.missing.video_manager.read_candidates",
+            return_value=videos if chosen else [],
+        ),
+        patch(
+            "services.trailers.trailers.missing.files_service"
+            ".delete_file_or_folder",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as delete,
+        patch("services.trailers.trailers.missing.event_manager"),
+    ):
+        await download_missing_trailers()
+
+    if deleted:
+        delete.assert_awaited_once_with(extra.path, media.id)
+    else:
+        delete.assert_not_awaited()
+    sweep_harness.process.assert_not_awaited()
 
 
 @pytest.mark.asyncio

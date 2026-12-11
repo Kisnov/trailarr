@@ -42,6 +42,7 @@ def make_profile(
         id=profile_id,
         priority=priority,
         for_movies=True,
+        fallback=False,
         per_season=False,
         enabled=enabled,
         upgrade_to_tmdb=False,
@@ -91,6 +92,24 @@ def make_attempt(
 
 
 class TestComputeMediaPending:
+
+    def test_fallback_rows(self):
+        first = make_profile(1, priority=0)
+        fallback = make_profile(2, priority=1)
+        fallback.fallback = True
+        view = compute_media_pending(
+            make_media([]), [first, fallback], attempts={}
+        )
+        assert [r.waits_for_earlier for r in view.profiles] == [False, True]
+
+        media = make_media([make_download(7, profile_id=1)])
+        view = compute_media_pending(media, [first, fallback], attempts={})
+        row = view.profiles[1]
+        assert (row.satisfied, row.satisfied_by, row.satisfied_via) == (
+            True,
+            7,
+            "fallback",
+        )
 
     def test_satisfied_and_pending_rows(self):
         p1 = make_profile(1, priority=10)

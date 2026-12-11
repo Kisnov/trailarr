@@ -54,6 +54,7 @@ def _profile(
         id=profile_id,
         priority=priority,
         for_movies=False,
+        fallback=False,
         per_season=per_season,
         search_query="{title} season {season_number} trailer",
         always_search=False,

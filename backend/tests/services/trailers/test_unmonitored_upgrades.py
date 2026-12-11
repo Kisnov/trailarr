@@ -36,6 +36,7 @@ def _profile(profile_id: int = 1, upgrade: bool = True) -> SimpleNamespace:
         id=profile_id,
         priority=profile_id,
         for_movies=True,
+        fallback=False,
         per_season=False,
         enabled=True,
         upgrade_to_tmdb=upgrade,

@@ -28,6 +28,7 @@ def make_profile() -> SimpleNamespace:
         id=PROFILE_ID,
         video_type="trailer",
         for_movies=True,
+        fallback=False,
         per_season=False,
         customfilter=SimpleNamespace(filter_name="Movie Trailers"),
     )

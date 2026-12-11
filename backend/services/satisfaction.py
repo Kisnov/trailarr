@@ -51,8 +51,9 @@ class ProfileSatisfaction:
 
     Built inside the SAME loop as the decision itself, so the pending
     endpoint / details matrix can never disagree with the download task.
-    `via` is one of "own_download", "claim" when satisfied; None when the
-    unit is unsatisfied (pending).
+    `via` is one of "own_download", "claim" or "fallback" when satisfied;
+    None when the unit is unsatisfied (pending). "fallback" is a unit of a
+    `Fallback` profile that a video of an earlier profile covers.
 
     `season` is the season of the unit for a per-season profile, and None
     for the one unit of any other profile (Phase 10).
@@ -63,6 +64,10 @@ class ProfileSatisfaction:
     nothing for it yet — the refresh task asks TMDB again about these.
     `upgrade_state` says which of these applies, and why, for the pending
     view; it is None when the upgrade is off or inert.
+
+    `waits_for_earlier` is True for a pending unit of a `Fallback` profile
+    when a profile that runs earlier is pending for the same unit too: it
+    downloads only when those profiles get no video.
     """
 
     profile_id: int
@@ -73,6 +78,7 @@ class ProfileSatisfaction:
     awaiting_tmdb: bool = False
     upgrade_state: UpgradeState | None = None
     season: int | None = None
+    waits_for_earlier: bool = False
 
 
 @dataclass(eq=False)
@@ -111,12 +117,16 @@ class SatisfactionResult:
       downloading again. The caller persists these.
     - `details`: one ProfileSatisfaction per unit of each matching profile
       (Phase 3) — the explanation feed for the pending endpoint.
+    - `redundant`: (download_id, profile_id) pairs of the videos of a
+      `Fallback` profile that a video of an earlier profile covers. The
+      caller deletes them, so the item keeps one video.
     """
 
     unsatisfied: list[TrailerProfileRead] = field(default_factory=list)
     units: list[ProfileUnit] = field(default_factory=list)
     claims: list[tuple[int, int]] = field(default_factory=list)
     details: list[ProfileSatisfaction] = field(default_factory=list)
+    redundant: list[tuple[int, int]] = field(default_factory=list)
 
 
 def unit_seasons(
@@ -167,6 +177,10 @@ def evaluate_satisfaction(
     the media item; without them no upgrade can be decided, and the profile
     keeps its trailer.
 
+    A unit of a `Fallback` profile is satisfied by a video of a matching
+    profile that runs earlier, for the same video type and season. Its own
+    videos for that unit are then `redundant`.
+
     Pure function: no I/O, no writes. `media.downloads` must be loaded.
     """
     active = [d for d in media.downloads if d.file_exists]
@@ -180,9 +194,14 @@ def evaluate_satisfaction(
     )
 
     result = SatisfactionResult()
+    # (video type, season) of each unit that an earlier profile has a video
+    # for, and of each unit that an earlier profile still tries to get.
+    covered: dict[tuple[str, int | None], int] = {}
+    tried: set[tuple[str, int | None]] = set()
     for profile in sorted(matching_profiles, key=lambda p: p.priority):
         per_season = profile.per_season
         for season in unit_seasons(profile, media):
+            key = (profile.video_type, season)
             # The one unit of a profile is satisfied by any download it
             # owns, as before Phase 10. A season unit needs a download
             # of its season.
@@ -193,7 +212,22 @@ def evaluate_satisfaction(
                 and (not per_season or d.season_number == season)
             ]
             unit_videos = _videos_for_season(videos, season)
+            if profile.fallback and key in covered:
+                result.redundant.extend((d.id, profile.id) for d in owned)
+                result.details.append(
+                    ProfileSatisfaction(
+                        profile_id=profile.id,
+                        satisfied=True,
+                        satisfied_by=covered[key],
+                        via="fallback",
+                        season=season,
+                    )
+                )
+                continue
             if owned:
+                # A video on disk covers the later units, also when the
+                # upgrade replaces it.
+                covered.setdefault(key, owned[0].id)
                 detail = ProfileSatisfaction(
                     profile_id=profile.id,
                     satisfied=True,
@@ -220,6 +254,7 @@ def evaluate_satisfaction(
                 # stands even when the file is then upgraded: it is the
                 # file of this profile either way.
                 unattributed.remove(claimable)
+                covered.setdefault(key, claimable.id)
                 result.claims.append((claimable.id, profile.id))
                 detail = ProfileSatisfaction(
                     profile_id=profile.id,
@@ -234,11 +269,17 @@ def evaluate_satisfaction(
                 _add(result, profile, detail)
                 continue
             detail = ProfileSatisfaction(
-                profile_id=profile.id, satisfied=False, season=season
+                profile_id=profile.id,
+                satisfied=False,
+                season=season,
+                waits_for_earlier=profile.fallback and key in tried,
             )
             _check_waits_for_tmdb(
                 detail, profile, unit_videos, media.language
             )
+            if not detail.awaiting_tmdb:
+                # A unit that waits for TMDB is not tried in this run.
+                tried.add(key)
             _add(result, profile, detail)
     return result
 

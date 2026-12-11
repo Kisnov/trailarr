@@ -106,6 +106,13 @@ class _TrailerProfileBase(AppSQLModel):
         le=1000,
         sa_column=Column(Integer, server_default="0", nullable=False),
     )
+    # Download only when no matching profile that runs earlier has a video
+    # for the unit, and delete the own video when one does. A chain of
+    # fallback profiles keeps one video for each media item.
+    fallback: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, server_default="0", nullable=False),
+    )
     # The kind of video the profile downloads: 'trailer' by default. Only
     # a trailer profile can search YouTube. Every other type comes from
     # the videos that TMDB lists (see `video_type.py`).
@@ -320,6 +327,7 @@ class TrailerProfile(_TrailerProfileBase, table=True):
 
     @field_validator(
         "enabled",
+        "fallback",
         "folder_enabled",
         "subtitles_enabled",
         "subtitles_auto_generated",

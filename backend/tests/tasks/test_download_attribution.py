@@ -34,6 +34,7 @@ def make_profile(
         id=profile_id,
         priority=priority,
         for_movies=for_movies,
+        fallback=False,
         per_season=False,
         video_type="trailer",
         customfilter=SimpleNamespace(
