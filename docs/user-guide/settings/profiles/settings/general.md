@@ -110,6 +110,30 @@ Priority does not decide whether a profile downloads. Since `v0.10.0` every matc
 !!! warning
     If two profiles have the same priority, either can go first, so give each profile its own number when the order matters to you.
 
+A profile with [Fallback](#fallback) on is the exception: it downloads only when no profile that comes before it has a video.
+
+
+## Fallback {: #fallback }
+
+{{ version_badge("add", "0.15.1") }}
+
+| Type    | Required | Default | Valid Values |
+|:-------:|:--------:|:-------:|:------------:|
+| Boolean | Yes      | false   | true, false  |
+
+Download a video with this profile only when no matching profile that comes before it has a video for the media item. Use it to get one video for each media item from a list of choices, such as a list of languages in order of preference.
+
+When it is `false`, each matching profile downloads its own video. When it is `true`, the profile downloads only when every matching profile with a lower [Priority](#priority) number has no video of the same [Video Type](#video-type) on disk. In one run of the [Download Missing Trailers](../../../tasks/index.md#download-missing-trailers) task, the profile also does nothing when a profile that comes before it downloads a video for the same media item.
+
+When a profile that comes before it gets a video later, Trailarr deletes the video of the fallback profile, so the media item keeps one video. This happens in the next run of the Download Missing Trailers task, and only for monitored media. A video that you chose with [Add a video](../../../library/media-details/index.md#add-a-video) stays.
+
+!!! example "Catalan, then Spanish, then the original language"
+    Make three profiles with the same filters. Set the [Trailer Language](#trailer-language) to `ca`, `es` and `original`, and the Priority to `0`, `1` and `2`. Turn on `Fallback` in the Spanish and original-language profiles. Trailarr tries Catalan first. When Catalan gets no video, it tries Spanish, and when Spanish gets no video, the original language. When a Catalan video comes later, Trailarr downloads it and deletes the Spanish or original-language video.
+
+    A profile that waits for TMDB does not stop the profiles after it. When TMDB lists no Catalan video and the Catalan profile cannot search YouTube, the Spanish profile downloads in the same run.
+
+The [Download Profiles](../../../library/media-details/index.md#download-profiles-section) section of the media details page shows a fallback profile that an earlier video covers as satisfied. When a profile that comes before it has no video yet, the section says that the fallback profile downloads only if the earlier profiles get no video.
+
 
 ## Retry Count
 
